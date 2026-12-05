@@ -29,10 +29,15 @@ jobs:
       - name: Check current package releases
         run: |
           npm view vitest version
+          npm view vitest@5.1.2 peerDependencies
           npm view vite version
           npm view vite-plugin-pwa version
+          npm view vite-plugin-pwa@2.0.0 peerDependencies
+          npm view @vitejs/plugin-react version
+          npm view @vitejs/plugin-react@latest peerDependencies
           npm view @huggingface/transformers version
           npm view sharp version
+          npm view sharp@0.35.6 engines
       - name: Run unit tests
         run: npm test
       - name: Type-check and build

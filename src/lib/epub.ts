@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type { Block, Book, Chapter } from '../types';
+import { validateEpubArchiveLimits } from './epub-limits';
 
 const textOf = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const localName = (el: Element) => (el.localName || el.nodeName.split(':').pop() || '').toLowerCase();
@@ -99,6 +100,11 @@ function detectDrm(encryptionDoc: Document): boolean {
 export async function parseEpub(file: File): Promise<Book> {
   if (!/\.epub$/i.test(file.name)) throw new Error('Choose an EPUB file.');
   const zip = await JSZip.loadAsync(file);
+  const entries = Object.values(zip.files).filter((entry) => !entry.dir).map((entry) => ({
+    name: entry.name,
+    uncompressedSize: Number((entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0),
+  }));
+  validateEpubArchiveLimits(file.size, entries);
   const containerText = await readZipText(zip, 'META-INF/container.xml');
   if (!containerText) throw new Error('This EPUB is missing META-INF/container.xml.');
   const container = parseXml(containerText, 'EPUB container metadata');

@@ -40,6 +40,7 @@ const VOICES = [
 type AudioMode = 'auto'|'wasm-q8'|'wasm-fp32'|'webgpu-fp32';
 let activeEngineMode: AudioMode | null = null;
 let requestedEngineMode: AudioMode = 'auto';
+let activeGeneration = 0;
 
 async function loadEngine(progress: (value: number) => void, mode: AudioMode = 'auto') {
   const model = 'onnx-community/Kokoro-82M-v1.0-ONNX';
@@ -111,8 +112,12 @@ function audioStats(samples: Float32Array) {
 
 
 self.onmessage = async (event: MessageEvent) => {
-  const { id, type, text, voice, speed, audioMode } = event.data;
+  const { id, type, text, voice, speed, audioMode, generation } = event.data;
   try {
+    if (type === 'generation') {
+      activeGeneration = Number(generation) || 0;
+      return;
+    }
     if (type === 'init') {
         const requestedMode = (audioMode || 'auto') as AudioMode;
       if (!engine || requestedEngineMode !== requestedMode) {
@@ -130,17 +135,21 @@ self.onmessage = async (event: MessageEvent) => {
       const arrays: Float32Array[] = [];
       let sampleRate = 24000;
       for (const chunk of chunks) {
+        if (generation !== activeGeneration) { self.postMessage({ id, type: 'cancelled' }); return; }
+        const synthStartedAt = performance.now();
         const generationOptions = { voice: voice || 'af_heart', speed: Math.min(4, Math.max(0.5, Number(speed) || 1)) };
         let result: any;
         try {
           result = await engine.generate(chunk, generationOptions);
         } catch (error) {
+          if (generation !== activeGeneration) { self.postMessage({ id, type: 'cancelled' }); return; }
           if (requestedEngineMode === 'auto' && activeEngineMode === 'webgpu-fp32') {
             console.warn('[Kokoread audio] WebGPU generation failed; retrying this chunk with WASM q8.', error);
             engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }), 'wasm-q8');
             result = await engine.generate(chunk, generationOptions);
           } else throw error;
         }
+        if (generation !== activeGeneration) { self.postMessage({ id, type: 'cancelled' }); return; }
         let samples = result.audio instanceof Float32Array ? result.audio : new Float32Array(result.audio);
         if (!samples.length) continue;
         sampleRate = Number(result.sampling_rate || result.sample_rate || result.sampleRate) || sampleRate;
@@ -149,23 +158,29 @@ self.onmessage = async (event: MessageEvent) => {
           console.warn('[Kokoread audio] WebGPU returned invalid samples; retrying this chunk with WASM q8.', stats);
           engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }), 'wasm-q8');
           result = await engine.generate(chunk, generationOptions);
+          if (generation !== activeGeneration) { self.postMessage({ id, type: 'cancelled' }); return; }
           samples = result.audio instanceof Float32Array ? result.audio : new Float32Array(result.audio);
           sampleRate = Number(result.sampling_rate || result.sample_rate || result.sampleRate) || sampleRate;
           stats = audioStats(samples);
         }
-        console.info('[Kokoread audio] Generated chunk', { mode: activeEngineMode, sampleRate, speed, voice: voice || 'af_heart', textLength: chunk.length, ...stats });
+        const synthMs = performance.now() - synthStartedAt;
+        const audioSeconds = samples.length / sampleRate;
+        const rtf = audioSeconds > 0 ? synthMs / 1000 / audioSeconds : Infinity;
+        console.info('[Kokoread audio] Generated chunk', { mode: activeEngineMode, sampleRate, speed, voice: voice || 'af_heart', textLength: chunk.length, synthMs: Math.round(synthMs), audioSeconds: Number(audioSeconds.toFixed(3)), ...stats });
+        console.log('[Kokoread audio] RTF', Number(rtf.toFixed(3)), { synthMs: Math.round(synthMs), audioSeconds: Number(audioSeconds.toFixed(3)), mode: activeEngineMode });
         if (stats.nonFinite > 0 || stats.peak > 8) {
           console.error('[Kokoread audio] Invalid audio values detected. Check backend/device compatibility.', stats);
           throw new Error(`Audio output contains invalid values (${stats.nonFinite} non-finite samples; peak ${stats.peak.toFixed(3)}). Try WASM q8 in Settings → Audio diagnostics.`);
         }
         arrays.push(samples);
       }
+      if (generation !== activeGeneration) { self.postMessage({ id, type: 'cancelled' }); return; }
       const totalLength = arrays.reduce((sum, samples) => sum + samples.length, 0);
       if (!totalLength) throw new Error('Kokoro returned an empty audio segment.');
       const combined = new Float32Array(totalLength);
       let offset = 0;
       for (const samples of arrays) { combined.set(samples, offset); offset += samples.length; }
-      self.postMessage({ id, type: 'audio', audio: combined.buffer, sampleRate }, [combined.buffer]);
+      self.postMessage({ id, type: 'audio', audio: combined.buffer, sampleRate, engineMode: activeEngineMode }, [combined.buffer]);
       return;
     }
   } catch (error) {

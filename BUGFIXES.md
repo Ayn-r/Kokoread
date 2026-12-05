@@ -51,3 +51,15 @@ This pass applies the supplied December 5, 2026 bug report to the current projec
 5. Open Developer Tools → Console and filter for `Kokoread audio`. Compare backend, dtype, sample rate, peak, RMS, and non-finite sample count.
 
 The logs help distinguish invalid GPU output from ordinary quantization artifacts. A normal finite waveform does not by itself prove that the voice sounds correct; listening comparisons on the target device are still required.
+
+
+## Sentence latency and prefetch pipeline
+
+- Moved audio scheduling and playback state into `src/player/SentencePlayer.ts`; `App.tsx` now delegates playback, pause, and seek to the player module.
+- The player synthesizes upcoming sentences sequentially while maintaining up to 24 seconds of scheduled audio ahead. It schedules each decoded buffer on the shared `AudioContext.currentTime` timeline rather than starting synthesis from an `onended` callback.
+- Sentence transitions use a deliberate 160 ms pause; block/paragraph transitions use 500 ms. Leading/trailing samples below 0.005 are trimmed while retaining up to 30 ms of edge audio.
+- Added an in-memory LRU cache capped at 24 entries / 48 MiB, keyed by sentence text, voice, speed, and the active runtime/dtype.
+- Playback generations are sent to the worker. A seek, pause, voice/speed change, or backend change invalidates stale work; an in-flight model call is allowed to finish, then the worker drops the stale request before processing another chunk. TTS requests are serialized to avoid concurrent `engine.generate()` calls.
+- If synthesis falls behind and the scheduled queue empties, the player enters a buffering state and waits for two sentences (or the end of the book/chapter) before resuming.
+- Word highlighting reads from the same AudioContext timeline as the scheduled sentence buffers. The worker logs per-chunk synthesis time, audio duration, and RTF (`synthMs / 1000 / audioSeconds`).
+- Added Vitest coverage for silence trimming, scheduled sentence/paragraph intervals, prefetching, and stale-generation cancellation. Also ran focused TypeScript checks and a mocked AudioContext runtime check for the scheduling timeline. The full Vitest suite/build could not be run here because project dependencies are not installed; real-device RTF and audible gaplessness still require target-device testing.

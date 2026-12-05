@@ -8,3 +8,5 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 .model-download{width:min(100%,300px);display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:9px}.model-download .progress-track{height:3px}
 @media(max-width:850px){.model-download{grid-column:1/-1;grid-row:3;width:100%}}
+
+.buffer-status{font-size:9px;color:var(--muted);line-height:1}

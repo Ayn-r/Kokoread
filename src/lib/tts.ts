@@ -6,7 +6,9 @@ class TTSClient {
   worker: Worker | null = null;
   pending = new Map<number, Pending>();
   seq = 0;
+  private speakQueue: Promise<void> = Promise.resolve();
   onProgress?: (progress: number) => void;
+  engineMode = 'auto';
 
   private start() {
     if (this.worker) return;
@@ -42,6 +44,7 @@ class TTSClient {
   async init(onProgress?: (progress: number) => void, audioMode: 'auto'|'wasm-q8'|'wasm-fp32'|'webgpu-fp32' = 'auto'): Promise<Voice[]> {
     this.onProgress = onProgress;
     const result = await this.request({ type: 'init', audioMode });
+    this.engineMode = result.engineMode || audioMode;
     return (result.voices || []).map((voice: any) => {
       const id = typeof voice === 'string' ? voice : voice.id || voice.name;
       return {
@@ -52,9 +55,19 @@ class TTSClient {
     });
   }
 
-  async speak(text: string, voice: string, speed: number): Promise<{ audio: Float32Array; sampleRate: number }> {
-    const result = await this.request({ type: 'speak', text, voice, speed });
-    return { audio: new Float32Array(result.audio), sampleRate: Number(result.sampleRate) || 24000 };
+  setGeneration(generation: number) {
+    this.start();
+    this.worker!.postMessage({ type: 'generation', generation });
+  }
+
+  speak(text: string, voice: string, speed: number, generation: number): Promise<{ audio: Float32Array; sampleRate: number }> {
+    const task = this.speakQueue.then(async () => {
+      const result = await this.request({ type: 'speak', text, voice, speed, generation });
+      if (result.engineMode) this.engineMode = result.engineMode;
+      return { audio: new Float32Array(result.audio), sampleRate: Number(result.sampleRate) || 24000 };
+    });
+    this.speakQueue = task.then(() => undefined, () => undefined);
+    return task;
   }
 
   dispose() {

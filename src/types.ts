@@ -7,3 +7,5 @@ export type AudioMode = 'auto'|'wasm-q8'|'wasm-fp32'|'webgpu-fp32';
 export type AppSettings = { theme:Theme; fontSize:number; lineHeight:number; fontFamily:string; margin:number; voice:string; speed:number; backend:'local'|'server'; serverUrl:string; autoScroll:boolean; audioMode:AudioMode };
 export const DEFAULT_SETTINGS:AppSettings = {theme:'light',fontSize:20,lineHeight:1.8,fontFamily:'serif',margin:12,voice:'af_heart',speed:1,backend:'local',serverUrl:'',autoScroll:true,audioMode:'auto'};
 export type Voice = { id:string; name:string; language:string; gender:string };
+
+export type ReaderBookmark = { id:string; bookId:string; chapterIndex:number; sentenceIndex:number; wordIndex:number; label:string; createdAt:number };

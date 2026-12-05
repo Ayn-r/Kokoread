@@ -18,7 +18,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22.16.0
           cache: npm
       - name: Update npm lockfile tooling
         run: npm install --global npm@11.6.2
@@ -26,8 +26,6 @@ jobs:
         run: |
           rm package-lock.json
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Apply compatible security fixes
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
       - name: Upload updated dependency lockfile
         uses: actions/upload-artifact@v4
         with:
@@ -39,13 +37,8 @@ jobs:
         run: |
           npm audit --json > npm-audit.json || true
           node -e "const report=require('./npm-audit.json'); console.log('Dependency audit:', JSON.stringify(report.metadata?.vulnerabilities ?? {})); for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) console.log(name + ': ' + item.severity + '; direct=' + item.isDirect + '; fix=' + JSON.stringify(item.fixAvailable) + '; advisories=' + item.via.map(v => typeof v === 'string' ? v : v.title).join(' | '));"
-      - name: Inspect remaining dependency fixes
-        run: |
-          npm view vite-plugin-pwa@1.1.0 peerDependencies
-          npm view vite-plugin-pwa@1.1.0 dependencies.workbox-build
-          npm view tar version
-          npm view glob version
-          npm view minimatch version
+      - name: Verify patched dependency graph
+        run: npm ls vite vite-plugin-pwa vitest @vitejs/plugin-react sharp tar glob minimatch workbox-build
       - name: Run unit tests
         run: npm test
       - name: Type-check and build

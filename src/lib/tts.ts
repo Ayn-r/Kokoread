@@ -39,9 +39,9 @@ class TTSClient {
     });
   }
 
-  async init(onProgress?: (progress: number) => void): Promise<Voice[]> {
+  async init(onProgress?: (progress: number) => void, audioMode: 'auto'|'wasm-q8'|'wasm-fp32'|'webgpu-fp32' = 'auto'): Promise<Voice[]> {
     this.onProgress = onProgress;
-    const result = await this.request({ type: 'init' });
+    const result = await this.request({ type: 'init', audioMode });
     return (result.voices || []).map((voice: any) => {
       const id = typeof voice === 'string' ? voice : voice.id || voice.name;
       return {

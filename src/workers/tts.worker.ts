@@ -37,36 +37,90 @@ const VOICES = [
   ['bm_lewis', 'Lewis', 'British English', 'Male'],
 ].map(([id, name, language, gender]) => ({ id, name, language, gender }));
 
-async function loadEngine(progress: (value: number) => void) {
+type AudioMode = 'auto'|'wasm-q8'|'wasm-fp32'|'webgpu-fp32';
+let activeEngineMode: AudioMode | null = null;
+let requestedEngineMode: AudioMode = 'auto';
+
+async function loadEngine(progress: (value: number) => void, mode: AudioMode = 'auto') {
   const model = 'onnx-community/Kokoro-82M-v1.0-ONNX';
   const report = (event: any) => {
     const value = typeof event?.progress === 'number' ? event.progress : 0;
     progress(Math.max(0, Math.min(100, value)));
   };
-  // Check that an adapter is actually available before selecting WebGPU.
+  const create = (device: 'webgpu'|'wasm', dtype: 'fp32'|'q8') => {
+    console.info('[Kokoread audio] Initializing runtime', { device, dtype, userAgent: navigator.userAgent, platform: navigator.platform });
+    return KokoroTTS.from_pretrained(model, { dtype, device, progress_callback: report } as any);
+  };
+
+  console.info('[Kokoread audio] Requested engine mode:', mode);
+  if (mode === 'wasm-q8') {
+    activeEngineMode = mode;
+    console.info('[Kokoread audio] Loading WASM q8');
+    return create('wasm', 'q8');
+  }
+  if (mode === 'wasm-fp32') {
+    activeEngineMode = mode;
+    console.info('[Kokoread audio] Loading WASM fp32');
+    return create('wasm', 'fp32');
+  }
+  if (mode === 'webgpu-fp32') {
+    const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } }).gpu;
+    if (!gpu || !(await gpu.requestAdapter())) throw new Error('WebGPU was selected, but no compatible adapter is available.');
+    activeEngineMode = mode;
+    console.info('[Kokoread audio] Loading WebGPU fp32');
+    return create('webgpu', 'fp32');
+  }
+
   const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } }).gpu;
   if (gpu) {
     try {
       const adapter = await gpu.requestAdapter();
       if (adapter) {
-        return await KokoroTTS.from_pretrained(model, {
-          dtype: 'fp32', device: 'webgpu', progress_callback: report,
-        } as any);
+        try {
+          const loaded = await create('webgpu', 'fp32');
+          activeEngineMode = 'webgpu-fp32';
+          console.info('[Kokoread audio] Loaded WebGPU fp32');
+          return loaded;
+        } catch (error) {
+          console.warn('[Kokoread audio] WebGPU initialization failed; falling back to WASM q8.', error);
+        }
       }
     } catch (error) {
-      self.postMessage({ type: 'status', message: `WebGPU unavailable; switching to WASM (${error instanceof Error ? error.message : 'initialization failed'}).` });
+      console.warn('[Kokoread audio] WebGPU adapter unavailable; falling back to WASM q8.', error);
     }
   }
-  return await KokoroTTS.from_pretrained(model, { dtype: 'q8', device: 'wasm', progress_callback: report } as any);
+  activeEngineMode = 'wasm-q8';
+  console.info('[Kokoread audio] Loading WASM q8 fallback');
+  return create('wasm', 'q8');
+}
+
+function audioStats(samples: Float32Array) {
+  let min = Infinity, max = -Infinity, peak = 0, sumSquares = 0, nonFinite = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const value = samples[i];
+    if (!Number.isFinite(value)) { nonFinite++; continue; }
+    if (value < min) min = value;
+    if (value > max) max = value;
+    const absolute = Math.abs(value);
+    if (absolute > peak) peak = absolute;
+    sumSquares += value * value;
+  }
+  return { min: nonFinite === samples.length ? null : min, max: nonFinite === samples.length ? null : max,
+    peak, rms: samples.length ? Math.sqrt(sumSquares / samples.length) : 0, nonFinite, length: samples.length };
 }
 
 
 self.onmessage = async (event: MessageEvent) => {
-  const { id, type, text, voice, speed } = event.data;
+  const { id, type, text, voice, speed, audioMode } = event.data;
   try {
     if (type === 'init') {
-      if (!engine) engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }));
-      self.postMessage({ id, type: 'ready', voices: VOICES });
+        const requestedMode = (audioMode || 'auto') as AudioMode;
+      if (!engine || requestedEngineMode !== requestedMode) {
+        requestedEngineMode = requestedMode;
+        engine = null;
+        engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }), requestedMode);
+      }
+      self.postMessage({ id, type: 'ready', voices: VOICES, engineMode: activeEngineMode });
       return;
     }
     if (type === 'speak') {
@@ -76,13 +130,34 @@ self.onmessage = async (event: MessageEvent) => {
       const arrays: Float32Array[] = [];
       let sampleRate = 24000;
       for (const chunk of chunks) {
-        const result: any = await engine.generate(chunk, {
-          voice: voice || 'af_heart',
-          speed: Math.min(4, Math.max(0.5, Number(speed) || 1)),
-        });
-        const samples = result.audio instanceof Float32Array ? result.audio : new Float32Array(result.audio);
+        const generationOptions = { voice: voice || 'af_heart', speed: Math.min(4, Math.max(0.5, Number(speed) || 1)) };
+        let result: any;
+        try {
+          result = await engine.generate(chunk, generationOptions);
+        } catch (error) {
+          if (requestedEngineMode === 'auto' && activeEngineMode === 'webgpu-fp32') {
+            console.warn('[Kokoread audio] WebGPU generation failed; retrying this chunk with WASM q8.', error);
+            engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }), 'wasm-q8');
+            result = await engine.generate(chunk, generationOptions);
+          } else throw error;
+        }
+        let samples = result.audio instanceof Float32Array ? result.audio : new Float32Array(result.audio);
         if (!samples.length) continue;
         sampleRate = Number(result.sampling_rate || result.sample_rate || result.sampleRate) || sampleRate;
+        let stats = audioStats(samples);
+        if ((stats.nonFinite > 0 || stats.peak > 8) && requestedEngineMode === 'auto' && activeEngineMode === 'webgpu-fp32') {
+          console.warn('[Kokoread audio] WebGPU returned invalid samples; retrying this chunk with WASM q8.', stats);
+          engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }), 'wasm-q8');
+          result = await engine.generate(chunk, generationOptions);
+          samples = result.audio instanceof Float32Array ? result.audio : new Float32Array(result.audio);
+          sampleRate = Number(result.sampling_rate || result.sample_rate || result.sampleRate) || sampleRate;
+          stats = audioStats(samples);
+        }
+        console.info('[Kokoread audio] Generated chunk', { mode: activeEngineMode, sampleRate, speed, voice: voice || 'af_heart', textLength: chunk.length, ...stats });
+        if (stats.nonFinite > 0 || stats.peak > 8) {
+          console.error('[Kokoread audio] Invalid audio values detected. Check backend/device compatibility.', stats);
+          throw new Error(`Audio output contains invalid values (${stats.nonFinite} non-finite samples; peak ${stats.peak.toFixed(3)}). Try WASM q8 in Settings → Audio diagnostics.`);
+        }
         arrays.push(samples);
       }
       const totalLength = arrays.reduce((sum, samples) => sum + samples.length, 0);

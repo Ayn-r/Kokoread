@@ -33,3 +33,21 @@ This pass applies the supplied December 5, 2026 bug report to the current projec
 - Full import/render testing against the supplied EPUB and a wider EPUB 2/3 corpus.
 - Exact word timing, background/lock-screen audio, sentence prefetch, gapless transitions, and pitch-preserving playback-rate changes.
 - Kokoro voice language coverage. The supplied book imports as an EPUB, but its multilingual content is not all supported by Kokoro's English voices.
+
+## Audio diagnostics and PWA build follow-up
+
+- Raised Workbox's `maximumFileSizeToCacheInBytes` to 30 MiB. The large TTS worker and ONNX WASM assets remain excluded from precache and are cached on demand through runtime caching, so the larger ceiling does not force them into the initial PWA install.
+- Added a persisted audio-engine selector under Settings → Audio diagnostics: Automatic, WASM q8, WASM fp32, and forced WebGPU fp32. Changing the selection invalidates the current loaded-model flag; the next playback initializes the selected engine. The Reload selected engine button can also reload immediately.
+- Automatic mode prefers WebGPU fp32 when available and falls back to WASM q8 if initialization or generation fails, or if generated samples contain non-finite values or an extreme peak. Forced modes do not silently switch backends.
+- Each generated chunk logs the selected runtime, dtype, user agent/platform, sample rate, voice, speed, text length, min/max, peak, RMS, sample count, and non-finite sample count under the `[Kokoread audio]` console prefix.
+- Added a one-click reset of playback speed to 1.00× for troubleshooting.
+
+### Audio troubleshooting
+
+1. Open Settings → Audio diagnostics.
+2. Set speed to 1.00×.
+3. Select `WASM · q8`, click `Reload selected engine`, then play the same short English sentence.
+4. Repeat with `WASM · fp32`, then `WebGPU · fp32` if the device supports it.
+5. Open Developer Tools → Console and filter for `Kokoread audio`. Compare backend, dtype, sample rate, peak, RMS, and non-finite sample count.
+
+The logs help distinguish invalid GPU output from ordinary quantization artifacts. A normal finite waveform does not by itself prove that the voice sounds correct; listening comparisons on the target device are still required.

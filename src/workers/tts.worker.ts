@@ -2,6 +2,7 @@
 import { KokoroTTS } from 'kokoro-js';
 import { AutoTokenizer, StyleTextToSpeech2Model, env } from '@huggingface/transformers';
 import { chunkText } from '../lib/text-chunking';
+import { getAudioModelConfig } from '../lib/audio-model';
 
 let engine: Awaited<ReturnType<typeof KokoroTTS.from_pretrained>> | null = null;
 
@@ -90,12 +91,6 @@ async function warmUpEngine(): Promise<void> {
   }
 }
 
-const OFFICIAL_MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
-const WEBGPU_PATCHED_MODEL = 'DevAmarnadhCG/Kokoro-82M-v1.0-ONNX-webgpu';
-// Pin the graph-rewritten model so an upstream repo update cannot silently
-// change the WebGPU inference graph underneath an installed reader.
-const WEBGPU_PATCHED_REVISION = '7d1a298';
-
 async function loadEngine(progress: (value: number) => void, mode: AudioMode = 'auto') {
   configureWasmThreads();
   const report = (event: any) => {
@@ -103,8 +98,7 @@ async function loadEngine(progress: (value: number) => void, mode: AudioMode = '
     progress(Math.max(0, Math.min(100, value)));
   };
   const create = async (device: 'webgpu'|'wasm', dtype: 'fp32'|'q8') => {
-    const modelId = device === 'webgpu' ? WEBGPU_PATCHED_MODEL : OFFICIAL_MODEL;
-    const revision = device === 'webgpu' ? WEBGPU_PATCHED_REVISION : undefined;
+    const { modelId, revision } = getAudioModelConfig(device);
     const modelOptions = {
       dtype,
       device,

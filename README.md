@@ -13,21 +13,23 @@ Build with `npm run build`, then deploy the `dist/` directory to any static host
 
 ## Current implementation
 
-- EPUB 2/3 package and spine ingestion, metadata, cover extraction, basic TOC from spine order, DRM-encryption warning, and sanitized text extraction.
-- IndexedDB library and reading progress via Dexie.
-- Responsive library, reader, player dock, theme and typography settings, chapter navigation, voice picker, speed setting, sleep timer UI, and storage estimate.
-- Local Kokoro-82M browser inference through `kokoro-js` in a dedicated Web Worker. WebGPU is preferred when exposed; otherwise the worker uses WASM with q8.
-- Sentence and estimated word highlighting. When the runtime does not expose word timestamps, word positions are estimated proportionally to text length as described in the spec.
+- Namespace-aware EPUB 2/3 package parsing, metadata and cover extraction, DRM detection (including allowance for standard font obfuscation), and URL-based archive path resolution. Relative paths retain the OPF directory, percent-encoded filenames are decoded, and EPUB navigation documents are excluded from the spoken spine.
+- Text extraction covers paragraphs, headings, quotations, lists, table cells, captions and common semantic blocks. Nested selected blocks are de-duplicated. Headings and quotations use the same sentence/word highlight and tap-to-seek path as paragraphs.
+- IndexedDB library and reading progress via Dexie, with defaults merged into older saved settings when the schema grows.
+- Responsive library, reader, player dock, theme and typography settings, chapter navigation, voice picker, speed setting, sleep timer, and storage estimate. Dialogs support Escape and basic dialog semantics.
+- Local Kokoro-82M browser inference through `kokoro-js` in a dedicated Web Worker. The worker advertises the model's 28 built-in voice IDs, tries WebGPU with `fp32` only when an adapter is available, and falls back to quantized WASM. Long utterances are split into safe text chunks and the resulting audio is concatenated.
+- AudioContext creation and resume are initiated synchronously from the Play gesture, before model initialization. Sleep timers pause explicitly and end-of-chapter checks use current timer state rather than stale playback closures.
+- Model initialization progress is shown in the player. Progress events are per-file/runtime events, not a guaranteed aggregate download percentage.
+- Cover object URLs are kept stable across progress updates. Word-highlight UI updates are throttled and sentence lists are indexed by chapter/block to avoid repeatedly filtering the entire book on every animation frame.
+- PWA precaching excludes the large ONNX WASM and TTS worker bundles. Those are cached at runtime when requested; model assets are cached from the configured Hugging Face hosts. An Apple touch icon is included.
 
-## Known limitations / next engineering passes
+## Remaining limitations
 
-- The current worker integration must be qualified against the exact installed `kokoro-js` build and target browsers; model download progress and voice catalog shape can vary by runtime version.
-- Voice preview samples are not implemented yet. The speed value is passed to Kokoro directly; pitch-preserving time-stretching has not been implemented or quality-tested across the full 0.5×–4× range.
-- The reader extracts text blocks for a lightweight first pass. Full EPUB nav/NCX hierarchy, nested inline styling, image rendering, footnote handling, and robust offset mapping remain to be completed.
-- Audio currently generates one sentence at a time. A gapless lookahead scheduler, proper pause/resume within a sentence, sample-accurate speed stretching, generated-audio cache, and robust interruption handling remain to be implemented.
-- The sleep timer's fixed-duration path is implemented; end-of-chapter behavior is presented but needs final playback-event wiring.
-- Background audio, lock-screen controls, resumable model downloads, export/import archive, and device-matrix qualification remain outstanding. Background playback is explicitly not a hard requirement in the owner's answers.
-- This is a functional starter implementation, not a claim that every v1 acceptance criterion has passed.
+- The supplied `Around the World in 28 Languages.epub` is a structurally valid EPUB 2.0 file. Its 32 XHTML spine references all resolve against the ZIP archive using the updated path resolver. The full importer still needs browser-level testing with this file and a broader corpus of EPUB 2/3 books. Import support does not imply Kokoro can speak every language in a multilingual book; Kokoro's built-in voices are English.
+- Full EPUB navigation/NCX hierarchy, nested inline styling, image rendering, footnote handling, and robust source-offset mapping remain outside this lightweight reader pass.
+- Audio is still generated one sentence at a time. There can be a pause between sentences; lookahead prefetch, pause/resume within a sentence, pitch-preserving speed stretching, generated-audio caching, and lock-screen/background playback remain future work.
+- The current word highlight is estimated proportionally because the runtime integration does not expose reliable word-level timestamps.
+- The project has not yet been qualified on real iOS Safari and Android devices.
 
 ## Model runtime
 
@@ -39,4 +41,9 @@ Books and progress are stored in local IndexedDB. No analytics or accounts are i
 
 ## Deployment
 
-The Vite PWA configuration caches same-origin app assets and model files served from Hugging Face's model/CDN hosts after they are requested. This is runtime caching, not a resumable model downloader. Browser storage quotas and iOS background-audio behavior still need real-device validation.
+The Vite PWA configuration precaches the small application shell and caches the worker, ONNX WASM, and model files at runtime after they are requested. This is runtime caching, not a resumable model downloader. Browser storage quotas and iOS background-audio behavior still need real-device validation.
+
+
+## Linux installation note
+
+Kokoread runs inference in the browser through ONNX Runtime Web and does not use native Node inference. The project `.npmrc` therefore sets `ignore-scripts=true`, preventing `onnxruntime-node` from attempting its unnecessary CUDA postinstall download on x64 Linux. Run `npm install` normally. If you override the project npm configuration, use `npm install --ignore-scripts` instead. This setting is appropriate for this browser-only project; do not copy it into a project that relies on native Node packages requiring install scripts.

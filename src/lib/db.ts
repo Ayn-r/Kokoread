@@ -6,4 +6,4 @@ class KokoreadDB extends Dexie {
 }
 export const db = new KokoreadDB();
 export async function saveSettings(value:AppSettings){await db.settings.put({key:'app',value});}
-export async function loadSettings():Promise<AppSettings>{return ((await db.settings.get('app'))?.value as AppSettings) ?? (await import('../types')).DEFAULT_SETTINGS;}
+export async function loadSettings():Promise<AppSettings>{const stored=(await db.settings.get('app'))?.value as Partial<AppSettings>|undefined;return {...(await import('../types')).DEFAULT_SETTINGS,...(stored??{})};}

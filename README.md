@@ -50,3 +50,6 @@ The Vite PWA configuration precaches the small application shell and caches the 
 ## Linux installation note
 
 Kokoread runs inference in the browser through ONNX Runtime Web and does not use native Node inference. The project `.npmrc` therefore sets `ignore-scripts=true`, preventing `onnxruntime-node` from attempting its unnecessary CUDA postinstall download on x64 Linux. Run `npm install` normally. If you override the project npm configuration, use `npm install --ignore-scripts` instead. This setting is appropriate for this browser-only project; do not copy it into a project that relies on native Node packages requiring install scripts.
+
+
+Dependency maintenance: CI reports npm audit findings alongside unit tests and the production build. The build/test toolchain is kept on supported Node.js and Vite releases; review the audit summary when updating transitive PWA dependencies.

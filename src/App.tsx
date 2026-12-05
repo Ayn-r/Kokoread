@@ -28,7 +28,7 @@ export default function App(){
  const playerConfig=():PlayerConfig=>({sentences,voice:settings.voice,speed:settings.speed,audioMode:settings.audioMode,stopAtChapterBoundary:timerEndChapterRef.current,onState:(state)=>{const isPlaying=state==='playing';playingRef.current=isPlaying;setPlaying(isPlaying);setBusy(state==='buffering');},onSentence:(sentence)=>{setActiveSentence(sentence);setActiveWord(0);void savePosition(sentence,0);},onWord:(_sentence,word)=>setActiveWord(word),onProgress:(sentence,word)=>void savePosition(sentence,word),onFinish:(chapterBoundary)=>{playingRef.current=false;setPlaying(false);setBusy(false);if(chapterBoundary&&timerEndChapterRef.current){timerEndChapterRef.current=false;setTimerEndChapter(false);setNotice('Sleep timer ended at the chapter boundary.');}else {
  const last=sentences[sentences.length-1];
  if(selected&&last){
-  const completed:ReadingProgress={bookId:selected.id,chapterIndex:last.chapter,sentenceIndex:last.index,wordIndex:Math.max(0,last.text.trim().split(/\\s+/).length-1),percent:completedProgressPercent(),updatedAt:Date.now()};
+  const completed:ReadingProgress={bookId:selected.id,chapterIndex:last.chapter,sentenceIndex:last.index,wordIndex:Math.max(0,last.text.trim().split(/\s+/).length-1),percent:completedProgressPercent(),updatedAt:Date.now()};
   setProgress(completed);
   void db.progress.put(completed);
   void db.books.update(selected.id,{progress:completed.percent});

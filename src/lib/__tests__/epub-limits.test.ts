@@ -31,10 +31,9 @@ describe('validateEpubArchiveLimits', () => {
   });
 
   it('rejects zip-bomb style expanded totals', () => {
-    expect(() => validateEpubArchiveLimits(100, [
-      { name: 'a', uncompressedSize: MAX_EPUB_EXPANDED_BYTES / 2 },
-      { name: 'b', uncompressedSize: MAX_EPUB_EXPANDED_BYTES / 2 + 1 },
-    ])).toThrow(/500 MB safety limit/i);
+    expect(() => validateEpubArchiveLimits(100, Array.from({ length: 11 }, (_, index) => ({
+      name: String(index), uncompressedSize: MAX_EPUB_ENTRY_BYTES,
+    })))).toThrow(/500 MB safety limit/i);
   });
 
   it('rejects invalid archive sizes', () => {

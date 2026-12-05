@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, feat/reader-qol-audit-final]
+    branches: ["**"]
   pull_request:
     branches: [master]
 
@@ -20,17 +20,6 @@ jobs:
         with:
           node-version: 22.16.0
           cache: npm
-      - name: Update npm lockfile tooling
-        run: npm install --global npm@11.6.2
-      - name: Generate updated dependency lockfile
-        run: |
-          rm package-lock.json
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Upload updated dependency lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: kokoread-updated-package-lock
-          path: package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Report dependency audit

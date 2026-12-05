@@ -16,7 +16,9 @@ Build with `npm run build`, then deploy the `dist/` directory to any static host
 - Namespace-aware EPUB 2/3 package parsing, metadata and cover extraction, DRM detection (including allowance for standard font obfuscation), and URL-based archive path resolution. Relative paths retain the OPF directory, percent-encoded filenames are decoded, and EPUB navigation documents are excluded from the spoken spine.
 - Text extraction covers paragraphs, headings, quotations, lists, table cells, captions and common semantic blocks. Nested selected blocks are de-duplicated. Headings and quotations use the same sentence/word highlight and tap-to-seek path as paragraphs.
 - IndexedDB library and reading progress via Dexie, with defaults merged into older saved settings when the schema grows.
-- Responsive library, reader, player dock, theme and typography settings, chapter navigation, voice picker, speed setting, sleep timer, and storage estimate. Dialogs support Escape and basic dialog semantics.
+- Responsive library, reader, player dock, theme and typography settings, chapter navigation, voice picker, speed setting, sleep timer, and storage diagnostics with an optional persistent-storage request. Dialogs support Escape and basic dialog semantics.
+- Per-book voice and speed preferences, saved reading-position bookmarks, in-book passage search, and desktop keyboard shortcuts (Space/K, arrows/J/L, [ and ]).
+- EPUB import safety limits reject unusually large source files, excessive archive entry counts, oversized individual entries, and excessive expanded archive totals before chapter extraction. The Kokoro model loads only after the user starts playback, avoiding an unsolicited first-visit download.
 - Local Kokoro-82M browser inference through `kokoro-js` in a dedicated Web Worker. The worker advertises the model's 28 built-in voice IDs, tries WebGPU with `fp32` only when an adapter is available, and falls back to quantized WASM. Long utterances are split into safe text chunks and the resulting audio is concatenated. When cross-origin isolation is active, ONNX WASM is configured for up to four threads (bounded by hardware concurrency).
 - AudioContext creation and resume are initiated synchronously from the Play gesture, before model initialization. Sleep timers pause explicitly and end-of-chapter checks use current timer state rather than stale playback closures.
 - Model initialization progress is shown in the player. Progress events are per-file/runtime events, not a guaranteed aggregate download percentage.
@@ -29,6 +31,7 @@ Build with `npm run build`, then deploy the `dist/` directory to any static host
 - Full EPUB navigation/NCX hierarchy, nested inline styling, image rendering, footnote handling, and robust source-offset mapping remain outside this lightweight reader pass.
 - Sentence audio is prefetched and scheduled ahead on the AudioContext timeline, with silence trimming, deliberate sentence/paragraph pauses, a small in-memory LRU, and adaptive buffering based on measured synthesis RTF. Persistent audio caching, pause/resume within a sentence, pitch-preserving speed stretching, and lock-screen/background playback remain future work.
 - The current word highlight is estimated proportionally because the runtime integration does not expose reliable word-level timestamps.
+- Automated browser-level end-to-end tests for the complete import → listen → resume journey are still missing; current CI runs unit tests and a production build.
 - The project has not yet been qualified on real iOS Safari and Android devices.
 
 ## Model runtime

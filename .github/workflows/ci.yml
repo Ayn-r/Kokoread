@@ -20,6 +20,8 @@ jobs:
         with:
           node-version: 20
           cache: npm
+      - name: Update npm lockfile tooling
+        run: npm install --global npm@11.6.2
       - name: Generate updated dependency lockfile
         run: |
           rm package-lock.json

@@ -24,9 +24,14 @@
     "@types/react-dom": "^18.3.5",
     "typescript": "~5.7.2",
     "vite": "^7.3.1",
-    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2",
-    "@vitejs/plugin-react": "^5.1.2"
+    "@vitejs/plugin-react": "^5.1.2",
+    "@unplugin-pwa/vite": "^0.0.12",
+    "@vite-pwa/workbox-build": "^8.0.15",
+    "@vite-pwa/workbox-window": "^8.0.15",
+    "@vite-pwa/workbox-swkit": "^8.0.15",
+    "rolldown": "^1.4.0",
+    "magicast": "^0.5.5"
   },
   "overrides": {
     "sharp": "^0.35.6",

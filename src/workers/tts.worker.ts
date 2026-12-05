@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 import { KokoroTTS } from 'kokoro-js';
-import { env } from '@huggingface/transformers';
+import { AutoTokenizer, StyleTextToSpeech2Model, env } from '@huggingface/transformers';
 import { chunkText } from '../lib/text-chunking';
+import { getAudioModelConfig } from '../lib/audio-model';
 
 let engine: Awaited<ReturnType<typeof KokoroTTS.from_pretrained>> | null = null;
 
@@ -92,14 +93,37 @@ async function warmUpEngine(): Promise<void> {
 
 async function loadEngine(progress: (value: number) => void, mode: AudioMode = 'auto') {
   configureWasmThreads();
-  const model = 'onnx-community/Kokoro-82M-v1.0-ONNX';
   const report = (event: any) => {
     const value = typeof event?.progress === 'number' ? event.progress : 0;
     progress(Math.max(0, Math.min(100, value)));
   };
-  const create = (device: 'webgpu'|'wasm', dtype: 'fp32'|'q8') => {
-    console.info('[Kokoread audio] Initializing runtime', { device, dtype, userAgent: navigator.userAgent, platform: navigator.platform });
-    return KokoroTTS.from_pretrained(model, { dtype, device, progress_callback: report } as any);
+  const create = async (device: 'webgpu'|'wasm', dtype: 'fp32'|'q8') => {
+    const { modelId, revision } = getAudioModelConfig(device);
+    const modelOptions = {
+      dtype,
+      device,
+      progress_callback: report,
+      ...(revision ? { revision } : {}),
+    } as any;
+    const tokenizerOptions = {
+      progress_callback: report,
+      ...(revision ? { revision } : {}),
+    } as any;
+
+    console.info('[Kokoread audio] Initializing runtime', {
+      device, dtype, modelId, revision: revision || 'default',
+      userAgent: navigator.userAgent, platform: navigator.platform,
+    });
+
+    // kokoro-js 1.2.1 hardcodes the official model ID for voice embeddings,
+    // but its from_pretrained helper does not forward a revision option.
+    // Load the model/tokenizer directly from the patched repo and construct
+    // KokoroTTS normally; getVoiceData() continues loading official voices.
+    const [model, tokenizer] = await Promise.all([
+      StyleTextToSpeech2Model.from_pretrained(modelId, modelOptions),
+      AutoTokenizer.from_pretrained(modelId, tokenizerOptions),
+    ]);
+    return new KokoroTTS(model, tokenizer);
   };
 
   console.info('[Kokoread audio] Requested engine mode:', mode);

@@ -88,3 +88,13 @@ The logs help distinguish invalid GPU output from ordinary quantization artifact
 - When the player reports normal end-of-book completion, the final sentence position is persisted and the library progress is set to 100%.
 - End-of-chapter sleep-timer completion remains distinct from end-of-book completion.
 - Added unit tests for empty/invalid counts, clamped positions, and the completion boundary.
+
+
+## WebGPU Kokoro vocoder correction
+
+- The original Kokoro v1.0 ONNX graph can produce severely incorrect waveform values in the ONNX Runtime WebGPU `ConvTranspose` vocoder path on affected browser/GPU combinations, despite returning an output buffer of the expected length.
+- WebGPU fp32 now loads a graph-rewritten Kokoro model that replaces the affected transposed-convolution upsampling operations with equivalent zero-insertion plus convolution operations. Its model revision is pinned to avoid silently changing the inference graph.
+- WASM q8 and WASM fp32 continue using the official `onnx-community/Kokoro-82M-v1.0-ONNX` model. Voice embeddings continue loading from the official Kokoro model repository.
+- Model and tokenizer are loaded directly through Transformers.js for WebGPU because kokoro-js 1.2.1's `from_pretrained` wrapper does not expose a revision option. The public `KokoroTTS` constructor is used for the same generation and voice pipeline.
+- Audio validation remains in place. No sample clamping or gain normalization is applied to conceal invalid inference output.
+- Device/browser verification is still required: compare WebGPU fp32 peak/RMS against WASM q8 and listen for clean speech after reloading the selected engine.

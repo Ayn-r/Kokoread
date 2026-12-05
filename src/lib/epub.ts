@@ -99,6 +99,8 @@ function detectDrm(encryptionDoc: Document): boolean {
 
 export async function parseEpub(file: File): Promise<Book> {
   if (!/\.epub$/i.test(file.name)) throw new Error('Choose an EPUB file.');
+  // Reject oversized source files before JSZip reads the archive into memory.
+  validateEpubArchiveLimits(file.size, [{ name: file.name, uncompressedSize: 0 }]);
   const zip = await JSZip.loadAsync(file);
   const entries = Object.values(zip.files).filter((entry) => !entry.dir).map((entry) => ({
     name: entry.name,

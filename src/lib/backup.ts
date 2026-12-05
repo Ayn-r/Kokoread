@@ -31,6 +31,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function sanitizeSettings(value: Record<string, unknown>): AppSettings {
+  const merged = { ...DEFAULT_SETTINGS, ...value } as AppSettings;
+  return {
+    ...DEFAULT_SETTINGS,
+    theme: ['light', 'dark', 'sepia', 'oled'].includes(String(merged.theme)) ? merged.theme : DEFAULT_SETTINGS.theme,
+    fontSize: Number.isFinite(merged.fontSize) ? Math.max(14, Math.min(32, merged.fontSize)) : DEFAULT_SETTINGS.fontSize,
+    lineHeight: Number.isFinite(merged.lineHeight) ? Math.max(1.4, Math.min(2.2, merged.lineHeight)) : DEFAULT_SETTINGS.lineHeight,
+    fontFamily: ['serif', 'sans', 'dyslexic'].includes(merged.fontFamily) ? merged.fontFamily : DEFAULT_SETTINGS.fontFamily,
+    margin: Number.isFinite(merged.margin) ? Math.max(4, Math.min(24, merged.margin)) : DEFAULT_SETTINGS.margin,
+    voice: typeof merged.voice === 'string' && merged.voice.length <= 64 ? merged.voice : DEFAULT_SETTINGS.voice,
+    speed: Number.isFinite(merged.speed) ? Math.max(0.5, Math.min(4, merged.speed)) : DEFAULT_SETTINGS.speed,
+    backend: merged.backend === 'server' ? 'server' : 'local',
+    serverUrl: typeof merged.serverUrl === 'string' ? merged.serverUrl.slice(0, 2048) : '',
+    autoScroll: typeof merged.autoScroll === 'boolean' ? merged.autoScroll : DEFAULT_SETTINGS.autoScroll,
+    audioMode: ['auto', 'wasm-q8', 'wasm-fp32', 'webgpu-fp32'].includes(String(merged.audioMode)) ? merged.audioMode : DEFAULT_SETTINGS.audioMode,
+  };
+}
+
 function validateManifest(value: unknown): asserts value is BackupManifest {
   if (!isRecord(value) || value.schemaVersion !== BACKUP_VERSION
     || !Array.isArray(value.books) || !Array.isArray(value.progress)
@@ -117,7 +135,8 @@ export async function importLibraryBackup(file: File): Promise<{ books: number; 
     if (!entry) throw new Error(`The backup is missing an EPUB file for book ${metadata.id}.`);
     const bytes = await entry.async('uint8array');
     const safeName = `Kokoread-${metadata.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'book'}.epub`;
-    const epubFile = new File([bytes], safeName, { type: 'application/epub+zip' });
+    const epubBlob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: 'application/epub+zip' });
+    const epubFile = new File([epubBlob], safeName, { type: 'application/epub+zip' });
     const parsed = await parseEpub(epubFile);
     restoredBooks.push({
       ...parsed,
@@ -147,7 +166,7 @@ export async function importLibraryBackup(file: File): Promise<{ books: number; 
     label: typeof item.label === 'string' ? item.label.slice(0, 500) : 'Bookmark',
     createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
   }));
-  const settings = { ...DEFAULT_SETTINGS, ...raw.settings } as AppSettings;
+  const settings = sanitizeSettings(raw.settings as Record<string, unknown>);
 
   // Parse and validate every EPUB before opening the transaction. A malformed
   // backup therefore cannot leave the local library half-restored.

@@ -10,7 +10,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
     "dexie": "^4.0.11",
     "jszip": "^3.10.1",
     "kokoro-js": "^1.2.1",

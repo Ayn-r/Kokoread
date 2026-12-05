@@ -73,3 +73,12 @@ The logs help distinguish invalid GPU output from ordinary quantization artifact
 - Model loading is started in the background after the library opens; Play still awaits readiness if the user starts first.
 - Each TTS request returns aggregate RTF. The player starts immediately when RTF is at or below 0.9; above 0.9 it accumulates 20 seconds before initial playback and 15 seconds after an underrun.
 - Confirm deployment headers in the actual response and verify `[Kokoread audio] WASM threading configuration` reports `crossOriginIsolated: true` on the device.
+
+## Repository audit follow-up
+
+- Serialized concurrent TTS model initialization requests. Multiple callers requesting the same audio mode now share one worker initialization instead of starting duplicate model downloads or racing engine replacement.
+- A caller requesting a different mode waits for the active initialization to settle before sending the mode change.
+- Worker cancellation responses now reject the matching TTS promise with an `AbortError`, rather than resolving as if they contained audio. The player already ignores stale generations; this makes the client contract explicit and prevents accidental empty-audio handling by other callers.
+- Added regression tests for concurrent initialization and cancellation responses.
+- Added GitHub Actions CI to run `npm ci`, `npm test`, and `npm run build` on pushes to master/fix branches and pull requests targeting master.
+

@@ -2,11 +2,13 @@ import type { Voice } from '../types';
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
-class TTSClient {
+export class TTSClient {
   worker: Worker | null = null;
   pending = new Map<number, Pending>();
   seq = 0;
   private speakQueue: Promise<void> = Promise.resolve();
+  private initPromise: Promise<Voice[]> | null = null;
+  private initMode: 'auto'|'wasm-q8'|'wasm-fp32'|'webgpu-fp32' | null = null;
   onProgress?: (progress: number) => void;
   engineMode = 'auto';
 
@@ -19,7 +21,15 @@ class TTSClient {
       const pending = this.pending.get(message.id);
       if (!pending) return;
       this.pending.delete(message.id);
-      message.type === 'error' ? pending.reject(new Error(message.error)) : pending.resolve(message);
+      if (message.type === 'error') {
+        pending.reject(new Error(message.error));
+      } else if (message.type === 'cancelled') {
+        const error = new Error('TTS request was cancelled.');
+        error.name = 'AbortError';
+        pending.reject(error);
+      } else {
+        pending.resolve(message);
+      }
     };
     worker.onerror = (event) => {
       const error = new Error(event.message || 'The Kokoro worker stopped unexpectedly.');
@@ -43,16 +53,38 @@ class TTSClient {
 
   async init(onProgress?: (progress: number) => void, audioMode: 'auto'|'wasm-q8'|'wasm-fp32'|'webgpu-fp32' = 'auto'): Promise<Voice[]> {
     this.onProgress = onProgress;
-    const result = await this.request({ type: 'init', audioMode });
-    this.engineMode = result.engineMode || audioMode;
-    return (result.voices || []).map((voice: any) => {
-      const id = typeof voice === 'string' ? voice : voice.id || voice.name;
-      return {
-        id, name: typeof voice === 'string' ? id : voice.name || id,
-        language: typeof voice === 'string' ? (id.startsWith('b') ? 'British English' : 'American English') : voice.language || 'English',
-        gender: typeof voice === 'string' ? (id.startsWith('af_') || id.startsWith('bf_') ? 'Female' : 'Male') : voice.gender || 'Voice',
-      };
+
+    // Model initialization is expensive. Share an in-flight load for the same
+    // mode, and serialize mode changes so two callers cannot replace each
+    // other's engine while the worker is still downloading or warming up.
+    while (this.initPromise) {
+      const pending = this.initPromise;
+      if (this.initMode === audioMode) return pending;
+      await pending.catch(() => undefined);
+    }
+
+    const promise = this.request({ type: 'init', audioMode }).then((result) => {
+      this.engineMode = result.engineMode || audioMode;
+      return (result.voices || []).map((voice: any) => {
+        const id = typeof voice === 'string' ? voice : voice.id || voice.name;
+        return {
+          id, name: typeof voice === 'string' ? id : voice.name || id,
+          language: typeof voice === 'string' ? (id.startsWith('b') ? 'British English' : 'American English') : voice.language || 'English',
+          gender: typeof voice === 'string' ? (id.startsWith('af_') || id.startsWith('bf_') ? 'Female' : 'Male') : voice.gender || 'Voice',
+        };
+      });
     });
+
+    this.initMode = audioMode;
+    this.initPromise = promise;
+    try {
+      return await promise;
+    } finally {
+      if (this.initPromise === promise) {
+        this.initPromise = null;
+        this.initMode = null;
+      }
+    }
   }
 
   setGeneration(generation: number) {

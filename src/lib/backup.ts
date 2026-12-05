@@ -31,7 +31,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function sanitizeSettings(value: Record<string, unknown>): AppSettings {
+export function sanitizeBackupSettings(value: Record<string, unknown>): AppSettings {
   const merged = { ...DEFAULT_SETTINGS, ...value } as AppSettings;
   return {
     ...DEFAULT_SETTINGS,
@@ -49,7 +49,7 @@ function sanitizeSettings(value: Record<string, unknown>): AppSettings {
   };
 }
 
-function validateManifest(value: unknown): asserts value is BackupManifest {
+export function validateBackupManifest(value: unknown): asserts value is BackupManifest {
   if (!isRecord(value) || value.schemaVersion !== BACKUP_VERSION
     || !Array.isArray(value.books) || !Array.isArray(value.progress)
     || !Array.isArray(value.bookmarks) || !isRecord(value.settings)) {
@@ -57,13 +57,15 @@ function validateManifest(value: unknown): asserts value is BackupManifest {
   }
   if (value.books.length > 1000) throw new Error('This backup contains too many books.');
   const ids = new Set<string>();
+  const paths = new Set<string>();
   for (const entry of value.books) {
     if (!isRecord(entry) || typeof entry.id !== 'string' || !entry.id.trim()
       || typeof entry.filePath !== 'string' || !/^books[/][0-9]+[.]epub$/.test(entry.filePath)
-      || ids.has(entry.id)) {
+      || entry.id.length > 128 || ids.has(entry.id) || paths.has(entry.filePath)) {
       throw new Error('The backup contains invalid book metadata.');
     }
     ids.add(entry.id);
+    paths.add(entry.filePath);
   }
   for (const entry of value.progress) {
     if (!isRecord(entry) || typeof entry.bookId !== 'string'
@@ -127,7 +129,7 @@ export async function importLibraryBackup(file: File): Promise<{ books: number; 
   if (manifestText.length > 5 * 1024 * 1024) throw new Error('The backup manifest is too large.');
   let raw: unknown;
   try { raw = JSON.parse(manifestText); } catch { throw new Error('The backup manifest is not valid JSON.'); }
-  validateManifest(raw);
+  validateBackupManifest(raw);
 
   const restoredBooks: Book[] = [];
   for (const metadata of raw.books) {
@@ -166,7 +168,7 @@ export async function importLibraryBackup(file: File): Promise<{ books: number; 
     label: typeof item.label === 'string' ? item.label.slice(0, 500) : 'Bookmark',
     createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
   }));
-  const settings = sanitizeSettings(raw.settings as Record<string, unknown>);
+  const settings = sanitizeBackupSettings(raw.settings as Record<string, unknown>);
 
   // Parse and validate every EPUB before opening the transaction. A malformed
   // backup therefore cannot leave the local library half-restored.

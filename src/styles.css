@@ -10,3 +10,5 @@
 @media(max-width:850px){.model-download{grid-column:1/-1;grid-row:3;width:100%}}
 
 .buffer-status{font-size:9px;color:var(--muted);line-height:1}
+
+.chapter-row .chapter-detail{border:0;background:none;color:inherit;text-align:left;padding:0;min-width:0}

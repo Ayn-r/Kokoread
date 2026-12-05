@@ -82,7 +82,10 @@ async function warmUpEngine(): Promise<void> {
         console.info('[Kokoread audio] WASM q8 warm-up complete', { warmupMs: Math.round(performance.now() - fallbackStarted) });
         return;
       } catch (fallbackError) {
-        console.warn('[Kokoread audio] WASM warm-up also failed; continuing without warm cache.', fallbackError);
+        console.warn('[Kokoread audio] WASM warm-up failed after WebGPU fallback.', fallbackError);
+        if (fallbackError instanceof Error && /produced invalid audio/i.test(fallbackError.message)) {
+          throw new Error(`Automatic audio initialization failed validation on both WebGPU and WASM. Playback was stopped to prevent corrupted audio. Details: ${fallbackError.message}`);
+        }
         return;
       }
     }
@@ -93,7 +96,11 @@ async function warmUpEngine(): Promise<void> {
       throw new Error(`WebGPU fp32 failed audio validation during model warm-up. Playback was stopped to prevent corrupted audio. Try Automatic or WASM q8. Details: ${detail}`);
     }
 
-    // Warm-up remains best-effort for other explicitly selected runtimes.
+    // A runtime that returns numerically invalid samples must not be marked ready,
+    // even when it is not the WebGPU path. Other transient warm-up errors remain best-effort.
+    if (error instanceof Error && /produced invalid audio/i.test(error.message)) {
+      throw new Error(`The selected audio engine failed waveform validation during warm-up. Playback was stopped to prevent corrupted audio. Details: ${error.message}`);
+    }
     console.warn('[Kokoread audio] Model warm-up failed; continuing without warm cache.', error);
   }
 }

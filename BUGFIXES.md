@@ -104,7 +104,7 @@ The logs help distinguish invalid GPU output from ordinary quantization artifact
 ## Full repository audit and local-library safety
 
 - Fixed overlapping EPUB imports so an older, slower parse cannot replace the reader selection made by a newer import. Successful imports still enter the library, and their initial position is written to IndexedDB in the same transaction as the book record.
-- Serialized progress writes, including end-of-book completion, so a delayed autosave cannot overwrite the final completion state.
+- Serialized progress writes, including end-of-book completion, so a delayed autosave cannot overwrite the final completion state. Deleting the selected book now pauses playback, drains queued progress writes, and removes the book, progress, and bookmarks in one transaction, preventing orphaned progress records.
 - Changed reader auto-scroll to move only when the active word leaves the central reading area, and to respect the system reduced-motion preference.
 - Added local ZIP backup and restore for original EPUB files, book metadata, reading positions, bookmarks, and settings. Restore validates all EPUBs before a single IndexedDB transaction, merges by book ID, rejects unsafe/duplicate archive paths, and clamps imported settings.
 - Backup creation waits for pending progress writes so a just-saved position is included.

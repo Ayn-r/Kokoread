@@ -26,6 +26,13 @@ jobs:
         run: |
           npm audit --json > npm-audit.json || true
           node -e "const report=require('./npm-audit.json'); console.log('Dependency audit:', JSON.stringify(report.metadata?.vulnerabilities ?? {})); for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) console.log(name + ': ' + item.severity + '; direct=' + item.isDirect + '; fix=' + JSON.stringify(item.fixAvailable) + '; advisories=' + item.via.map(v => typeof v === 'string' ? v : v.title).join(' | '));"
+      - name: Inspect remaining dependency fixes
+        run: |
+          npm view vite-plugin-pwa@1.1.0 peerDependencies
+          npm view vite-plugin-pwa@1.1.0 dependencies.workbox-build
+          npm view tar version
+          npm view glob version
+          npm view minimatch version
       - name: Run unit tests
         run: npm test
       - name: Type-check and build

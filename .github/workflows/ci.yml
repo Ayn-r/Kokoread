@@ -25,7 +25,7 @@ jobs:
       - name: Report dependency audit
         run: |
           npm audit --json > npm-audit.json || true
-          node -e "const report=require('./npm-audit.json'); console.log('Dependency audit:', JSON.stringify(report.metadata?.vulnerabilities ?? {})); for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) console.log(name + ': ' + item.severity + '; direct=' + item.isDirect + '; fix=' + JSON.stringify(item.fixAvailable) + '; advisories=' + item.via.map(v => typeof v === 'string' ? v : v.title).join(' | '));"
+          node -e "const report=require('./npm-audit.json'); console.log('Dependency audit:', JSON.stringify(report.metadata?.vulnerabilities ?? {})); for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) console.log(name + ': ' + item.severity + '; direct=' + item.isDirect + '; fix=' + JSON.stringify(item.fixAvailable) + '; advisories=' + item.via.map(v => typeof v === 'string' ? v : v.title).join(' | ')); const affected=['glob','minimatch'].filter(name => report.vulnerabilities?.[name]); if (affected.length) { console.error('PWA build dependency advisories remain:', affected.join(', ')); process.exit(1); }"
       - name: Verify patched dependency graph
         run: |
           npm ls vite @unplugin-pwa/vite @vite-pwa/workbox-build @vite-pwa/workbox-window @vite-pwa/workbox-swkit rolldown magicast vitest @vitejs/plugin-react sharp tar

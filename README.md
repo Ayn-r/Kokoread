@@ -23,6 +23,7 @@ Build with `npm run build`, then deploy the `dist/` directory to any static host
 - AudioContext creation and resume are initiated synchronously from the Play gesture, before model initialization. Sleep timers pause explicitly and end-of-chapter checks use current timer state rather than stale playback closures.
 - Model initialization progress is shown in the player. Progress events are per-file/runtime events, not a guaranteed aggregate download percentage.
 - Cover object URLs are kept stable across progress updates. Word-highlight UI updates are throttled and sentence lists are indexed by chapter/block to avoid repeatedly filtering the entire book on every animation frame.
+- Local ZIP backup and restore includes original EPUBs, library metadata, reading positions, bookmarks, and settings. Restore validates each EPUB, sanitizes settings, and merges by stable book ID.
 - PWA precaching excludes the large ONNX WASM and TTS worker bundles. Those are cached at runtime when requested; model assets are cached from the configured Hugging Face hosts. An Apple touch icon is included.
 
 ## Remaining limitations

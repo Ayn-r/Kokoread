@@ -2,7 +2,7 @@ import type { Voice } from '../types';
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
-class TTSClient {
+export class TTSClient {
   worker: Worker | null = null;
   pending = new Map<number, Pending>();
   seq = 0;

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { VitePWA } from 'vite-plugin-pwa';
+import { VitePWA } from '@unplugin-pwa/vite';
 
 const isolationHeaders = {
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -15,7 +15,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icons/deer.svg', 'icons/apple-touch-icon.png'],
-      workbox: {
+      generateSW: {
         // Permit larger generated assets if they are ever included in the precache.
         // The worker and ONNX WASM remain runtime-cached below to avoid a huge install.
         maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,

@@ -48,7 +48,7 @@ function assertBackupManifest(value: unknown): asserts value is BackupManifest {
       || typeof entry.metadata.author !== 'string'
       || typeof entry.metadata.language !== 'string'
       || !Array.isArray(entry.metadata.chapters)
-      || typeof entry.metadata.file !== 'undefined'
+      || ('file' in entry.metadata)
       || typeof entry.filePath !== 'string' || !/^books\/\d+\.epub$/.test(entry.filePath)
       || (entry.coverPath !== undefined && (typeof entry.coverPath !== 'string' || !/^covers\/\d+\.bin$/.test(entry.coverPath)))) {
       throw new Error('The backup contains an invalid book record.');
@@ -132,7 +132,7 @@ export async function readBackupArchive(file: Blob): Promise<BackupContents> {
   assertBackupManifest(manifest);
 
   const books: Book[] = [];
-  let actualExpandedBytes = expandedBytes;
+  let actualExpandedBytes = 0;
   for (const entry of manifest.books) {
     const fileEntry = zip.file(entry.filePath);
     if (!fileEntry) throw new Error(`The backup is missing the EPUB for “${entry.metadata.title}”.`);

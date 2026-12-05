@@ -14,12 +14,15 @@ export type PlayerConfig = {
 };
 type TTS = {
   engineMode: string;
-  speak: (text: string, voice: string, speed: number, generation: number) => Promise<{ audio: Float32Array; sampleRate: number }>;
+  speak: (text: string, voice: string, speed: number, generation: number) => Promise<{ audio: Float32Array; sampleRate: number; rtf?: number }>;
   setGeneration: (generation: number) => void;
 };
 
 const LOOKAHEAD_SECONDS = 24;
 const UNDERRUN_BUFFER_SENTENCES = 2;
+const SLOW_RTF_THRESHOLD = 0.9;
+const SLOW_INITIAL_PREROLL_SECONDS = 20;
+const SLOW_UNDERRUN_PREROLL_SECONDS = 15;
 const SENTENCE_PAUSE_SECONDS = 0.16;
 const PARAGRAPH_PAUSE_SECONDS = 0.5;
 const EDGE_THRESHOLD = 0.005;
@@ -43,6 +46,11 @@ function wordWeights(text: string): number[] {
 
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
+export function adaptivePreRollSeconds(rtf: number | null, hasStarted = false): number {
+  if (rtf === null || !Number.isFinite(rtf) || rtf <= SLOW_RTF_THRESHOLD) return 0;
+  return hasStarted ? SLOW_UNDERRUN_PREROLL_SECONDS : SLOW_INITIAL_PREROLL_SECONDS;
+}
+
 export class SentencePlayer {
   private config: PlayerConfig | null = null;
   private generation = 0;
@@ -63,6 +71,7 @@ export class SentencePlayer {
   private lastSavedAt = 0;
   private cache = new Map<string, CachedAudio>();
   private cacheBytes = 0;
+  private averageRtf: number | null = null;
   private disposed = false;
 
   constructor(private context: AudioContext, private tts: TTS) {}
@@ -84,6 +93,7 @@ export class SentencePlayer {
     this.allGenerated = false;
     this.chapterBoundary = false;
     this.hasStarted = false;
+    this.averageRtf = null;
     this.buffering = true;
     this.currentSentence = first;
     this.currentWord = -1;
@@ -216,6 +226,10 @@ export class SentencePlayer {
         else {
           const generated = await this.tts.speak(item.text, config.voice, config.speed, generation);
           if (generation !== this.generation) return;
+          if (typeof generated.rtf === 'number' && Number.isFinite(generated.rtf)) {
+            this.averageRtf = this.averageRtf === null ? generated.rtf : this.averageRtf * 0.7 + generated.rtf * 0.3;
+            console.info('[Kokoread player] Synthesis RTF average', { rtf: Number(this.averageRtf.toFixed(3)), initialPreRollSeconds: adaptivePreRollSeconds(this.averageRtf), mode: this.tts.engineMode });
+          }
           sampleRate = generated.sampleRate;
           audio = trimSilence(generated.audio, sampleRate);
           this.cachePut(this.cacheKey(item), audio, sampleRate);
@@ -232,8 +246,14 @@ export class SentencePlayer {
 
   private scheduleReady(): void {
     if (!this.config || this.disposed) return;
-    const minimum = this.hasStarted ? UNDERRUN_BUFFER_SENTENCES : 1;
-    if (this.buffering && this.queue.length < minimum && !this.allGenerated) return;
+    if (this.buffering && !this.allGenerated) {
+      const bufferedSeconds = this.queue.reduce((total, item) => total + item.duration, 0);
+      const targetSeconds = adaptivePreRollSeconds(this.averageRtf, this.hasStarted);
+      const enoughSentences = this.queue.length >= (this.hasStarted ? UNDERRUN_BUFFER_SENTENCES : 1);
+      const enoughAudio = targetSeconds > 0 && bufferedSeconds >= targetSeconds;
+      if (!(enoughAudio || (targetSeconds === 0 && enoughSentences))) return;
+      console.info('[Kokoread player] Buffer ready', { bufferedSeconds: Number(bufferedSeconds.toFixed(2)), targetSeconds, averageRtf: this.averageRtf });
+    }
     if (this.buffering) {
       this.buffering = false;
       this.nextStartTime = Math.max(this.nextStartTime, this.context.currentTime + 0.035);

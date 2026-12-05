@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { trimSilence } from '../SentencePlayer';
+import { adaptivePreRollSeconds, trimSilence } from '../SentencePlayer';
 
 describe('trimSilence', () => {
   it('removes quiet edges while retaining roughly 30 ms around the signal', () => {
@@ -16,5 +16,20 @@ describe('trimSilence', () => {
   it('leaves an all-quiet clip unchanged rather than producing an empty buffer', () => {
     const audio = new Float32Array(128).fill(0.001);
     expect(trimSilence(audio, 24000)).toBe(audio);
+  });
+});
+
+
+describe('adaptivePreRollSeconds', () => {
+  it('starts promptly when synthesis is comfortably faster than playback', () => {
+    expect(adaptivePreRollSeconds(0.9)).toBe(0);
+    expect(adaptivePreRollSeconds(0.55)).toBe(0);
+    expect(adaptivePreRollSeconds(null)).toBe(0);
+  });
+
+  it('buffers longer when synthesis is close to or slower than real time', () => {
+    expect(adaptivePreRollSeconds(0.91)).toBe(20);
+    expect(adaptivePreRollSeconds(1.2)).toBe(20);
+    expect(adaptivePreRollSeconds(1.2, true)).toBe(15);
   });
 });

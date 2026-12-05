@@ -60,11 +60,11 @@ class TTSClient {
     this.worker!.postMessage({ type: 'generation', generation });
   }
 
-  speak(text: string, voice: string, speed: number, generation: number): Promise<{ audio: Float32Array; sampleRate: number }> {
+  speak(text: string, voice: string, speed: number, generation: number): Promise<{ audio: Float32Array; sampleRate: number; rtf?: number }> {
     const task = this.speakQueue.then(async () => {
       const result = await this.request({ type: 'speak', text, voice, speed, generation });
       if (result.engineMode) this.engineMode = result.engineMode;
-      return { audio: new Float32Array(result.audio), sampleRate: Number(result.sampleRate) || 24000 };
+      return { audio: new Float32Array(result.audio), sampleRate: Number(result.sampleRate) || 24000, rtf: Number.isFinite(result.rtf) ? Number(result.rtf) : undefined };
     });
     this.speakQueue = task.then(() => undefined, () => undefined);
     return task;

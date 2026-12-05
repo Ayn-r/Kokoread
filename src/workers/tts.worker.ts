@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { KokoroTTS } from 'kokoro-js';
+import { env } from '@huggingface/transformers';
 import { chunkText } from '../lib/text-chunking';
 
 let engine: Awaited<ReturnType<typeof KokoroTTS.from_pretrained>> | null = null;
@@ -41,8 +42,56 @@ type AudioMode = 'auto'|'wasm-q8'|'wasm-fp32'|'webgpu-fp32';
 let activeEngineMode: AudioMode | null = null;
 let requestedEngineMode: AudioMode = 'auto';
 let activeGeneration = 0;
+let wasmThreadsConfigured = false;
+
+function configureWasmThreads(): void {
+  if (wasmThreadsConfigured) return;
+  const isolated = globalThis.crossOriginIsolated === true;
+  const hardwareThreads = Number(navigator.hardwareConcurrency) || 1;
+  const numThreads = isolated ? Math.max(1, Math.min(4, hardwareThreads)) : 1;
+  (env.backends.onnx.wasm as any).numThreads = numThreads;
+  wasmThreadsConfigured = true;
+  console.info('[Kokoread audio] WASM threading configuration', {
+    crossOriginIsolated: isolated, hardwareConcurrency: hardwareThreads, numThreads,
+  });
+}
+
+async function warmUpEngine(): Promise<void> {
+  if (!engine) return;
+  const started = performance.now();
+  try {
+    // Discard the short output; this primes phonemization, ONNX sessions and GPU shaders.
+    const warmupResult: any = await engine.generate('Hello.', { voice: 'af_heart', speed: 1 });
+    const warmupSamples = warmupResult.audio instanceof Float32Array ? warmupResult.audio : new Float32Array(warmupResult.audio);
+    const warmupStats = audioStats(warmupSamples);
+    if (warmupStats.nonFinite > 0 || warmupStats.peak > 8) throw new Error(`Warm-up produced invalid audio (non-finite: ${warmupStats.nonFinite}, peak: ${warmupStats.peak}).`);
+    console.info('[Kokoread audio] Model warm-up complete', { warmupMs: Math.round(performance.now() - started), mode: activeEngineMode });
+  } catch (error) {
+    // In automatic mode, treat a WebGPU warm-up failure like a generation failure
+    // and move to the known-compatible WASM backend before the first user sentence.
+    if (requestedEngineMode === 'auto' && activeEngineMode === 'webgpu-fp32') {
+      console.warn('[Kokoread audio] WebGPU warm-up failed; switching to WASM q8.', error);
+      try {
+        engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }), 'wasm-q8');
+        const fallbackStarted = performance.now();
+        const fallbackWarmup: any = await engine.generate('Hello.', { voice: 'af_heart', speed: 1 });
+        const fallbackSamples = fallbackWarmup.audio instanceof Float32Array ? fallbackWarmup.audio : new Float32Array(fallbackWarmup.audio);
+        const fallbackStats = audioStats(fallbackSamples);
+        if (fallbackStats.nonFinite > 0 || fallbackStats.peak > 8) throw new Error(`WASM warm-up produced invalid audio (non-finite: ${fallbackStats.nonFinite}, peak: ${fallbackStats.peak}).`);
+        console.info('[Kokoread audio] WASM q8 warm-up complete', { warmupMs: Math.round(performance.now() - fallbackStarted) });
+        return;
+      } catch (fallbackError) {
+        console.warn('[Kokoread audio] WASM warm-up also failed; continuing without warm cache.', fallbackError);
+        return;
+      }
+    }
+    // Warm-up is best-effort; a failure must not make an otherwise usable model unavailable.
+    console.warn('[Kokoread audio] Model warm-up failed; continuing without warm cache.', error);
+  }
+}
 
 async function loadEngine(progress: (value: number) => void, mode: AudioMode = 'auto') {
+  configureWasmThreads();
   const model = 'onnx-community/Kokoro-82M-v1.0-ONNX';
   const report = (event: any) => {
     const value = typeof event?.progress === 'number' ? event.progress : 0;
@@ -119,11 +168,12 @@ self.onmessage = async (event: MessageEvent) => {
       return;
     }
     if (type === 'init') {
-        const requestedMode = (audioMode || 'auto') as AudioMode;
+      const requestedMode = (audioMode || 'auto') as AudioMode;
       if (!engine || requestedEngineMode !== requestedMode) {
         requestedEngineMode = requestedMode;
         engine = null;
         engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }), requestedMode);
+        await warmUpEngine();
       }
       self.postMessage({ id, type: 'ready', voices: VOICES, engineMode: activeEngineMode });
       return;
@@ -134,6 +184,8 @@ self.onmessage = async (event: MessageEvent) => {
       if (!chunks.length) throw new Error('There is no text to read.');
       const arrays: Float32Array[] = [];
       let sampleRate = 24000;
+      let totalSynthMs = 0;
+      let totalAudioSeconds = 0;
       for (const chunk of chunks) {
         if (generation !== activeGeneration) { self.postMessage({ id, type: 'cancelled' }); return; }
         const synthStartedAt = performance.now();
@@ -165,6 +217,8 @@ self.onmessage = async (event: MessageEvent) => {
         }
         const synthMs = performance.now() - synthStartedAt;
         const audioSeconds = samples.length / sampleRate;
+        totalSynthMs += synthMs;
+        totalAudioSeconds += audioSeconds;
         const rtf = audioSeconds > 0 ? synthMs / 1000 / audioSeconds : Infinity;
         console.info('[Kokoread audio] Generated chunk', { mode: activeEngineMode, sampleRate, speed, voice: voice || 'af_heart', textLength: chunk.length, synthMs: Math.round(synthMs), audioSeconds: Number(audioSeconds.toFixed(3)), ...stats });
         console.log('[Kokoread audio] RTF', Number(rtf.toFixed(3)), { synthMs: Math.round(synthMs), audioSeconds: Number(audioSeconds.toFixed(3)), mode: activeEngineMode });
@@ -180,7 +234,8 @@ self.onmessage = async (event: MessageEvent) => {
       const combined = new Float32Array(totalLength);
       let offset = 0;
       for (const samples of arrays) { combined.set(samples, offset); offset += samples.length; }
-      self.postMessage({ id, type: 'audio', audio: combined.buffer, sampleRate, engineMode: activeEngineMode }, [combined.buffer]);
+      const averageRtf = totalAudioSeconds > 0 ? totalSynthMs / 1000 / totalAudioSeconds : Infinity;
+      self.postMessage({ id, type: 'audio', audio: combined.buffer, sampleRate, engineMode: activeEngineMode, rtf: averageRtf }, [combined.buffer]);
       return;
     }
   } catch (error) {

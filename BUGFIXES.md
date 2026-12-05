@@ -63,3 +63,13 @@ The logs help distinguish invalid GPU output from ordinary quantization artifact
 - If synthesis falls behind and the scheduled queue empties, the player enters a buffering state and waits for two sentences (or the end of the book/chapter) before resuming.
 - Word highlighting reads from the same AudioContext timeline as the scheduled sentence buffers. The worker logs per-chunk synthesis time, audio duration, and RTF (`synthMs / 1000 / audioSeconds`).
 - Added Vitest coverage for silence trimming, scheduled sentence/paragraph intervals, prefetching, and stale-generation cancellation. Also ran focused TypeScript checks and a mocked AudioContext runtime check for the scheduling timeline. The full Vitest suite/build could not be run here because project dependencies are not installed; real-device RTF and audible gaplessness still require target-device testing.
+
+
+## WASM threading, warm-up and adaptive pre-roll
+
+- Added COOP `same-origin` and COEP `require-corp` headers for Vite dev/preview and Cloudflare Pages (`public/_headers`). Cross-origin assets must permit CORS or provide an appropriate CORP header.
+- Added a direct Transformers.js 3.5.x dependency and configured ONNX WASM `numThreads` before model initialization: up to four hardware threads only when `crossOriginIsolated` is true, otherwise one. The worker logs isolation, hardware concurrency and the selected thread count.
+- The worker runs a best-effort hidden `Hello.` generation after model loading to warm phonemization and inference sessions.
+- Model loading is started in the background after the library opens; Play still awaits readiness if the user starts first.
+- Each TTS request returns aggregate RTF. The player starts immediately when RTF is at or below 0.9; above 0.9 it accumulates 20 seconds before initial playback and 15 seconds after an underrun.
+- Confirm deployment headers in the actual response and verify `[Kokoread audio] WASM threading configuration` reports `crossOriginIsolated: true` on the device.

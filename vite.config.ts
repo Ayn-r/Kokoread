@@ -2,7 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const isolationHeaders = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+};
 export default defineConfig({
+  server: { headers: isolationHeaders, host: '0.0.0.0', allowedHosts: ['.trycloudflare.com'],},
+  
+  preview: { headers: isolationHeaders },
   plugins: [
     react(),
     VitePWA({

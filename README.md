@@ -17,7 +17,7 @@ Build with `npm run build`, then deploy the `dist/` directory to any static host
 - Text extraction covers paragraphs, headings, quotations, lists, table cells, captions and common semantic blocks. Nested selected blocks are de-duplicated. Headings and quotations use the same sentence/word highlight and tap-to-seek path as paragraphs.
 - IndexedDB library and reading progress via Dexie, with defaults merged into older saved settings when the schema grows.
 - Responsive library, reader, player dock, theme and typography settings, chapter navigation, voice picker, speed setting, sleep timer, and storage estimate. Dialogs support Escape and basic dialog semantics.
-- Local Kokoro-82M browser inference through `kokoro-js` in a dedicated Web Worker. The worker advertises the model's 28 built-in voice IDs, tries WebGPU with `fp32` only when an adapter is available, and falls back to quantized WASM. Long utterances are split into safe text chunks and the resulting audio is concatenated.
+- Local Kokoro-82M browser inference through `kokoro-js` in a dedicated Web Worker. The worker advertises the model's 28 built-in voice IDs, tries WebGPU with `fp32` only when an adapter is available, and falls back to quantized WASM. Long utterances are split into safe text chunks and the resulting audio is concatenated. When cross-origin isolation is active, ONNX WASM is configured for up to four threads (bounded by hardware concurrency).
 - AudioContext creation and resume are initiated synchronously from the Play gesture, before model initialization. Sleep timers pause explicitly and end-of-chapter checks use current timer state rather than stale playback closures.
 - Model initialization progress is shown in the player. Progress events are per-file/runtime events, not a guaranteed aggregate download percentage.
 - Cover object URLs are kept stable across progress updates. Word-highlight UI updates are throttled and sentence lists are indexed by chapter/block to avoid repeatedly filtering the entire book on every animation frame.
@@ -27,7 +27,7 @@ Build with `npm run build`, then deploy the `dist/` directory to any static host
 
 - The supplied `Around the World in 28 Languages.epub` is a structurally valid EPUB 2.0 file. Its 32 XHTML spine references all resolve against the ZIP archive using the updated path resolver. The full importer still needs browser-level testing with this file and a broader corpus of EPUB 2/3 books. Import support does not imply Kokoro can speak every language in a multilingual book; Kokoro's built-in voices are English.
 - Full EPUB navigation/NCX hierarchy, nested inline styling, image rendering, footnote handling, and robust source-offset mapping remain outside this lightweight reader pass.
-- Audio is still generated one sentence at a time. There can be a pause between sentences; lookahead prefetch, pause/resume within a sentence, pitch-preserving speed stretching, generated-audio caching, and lock-screen/background playback remain future work.
+- Sentence audio is prefetched and scheduled ahead on the AudioContext timeline, with silence trimming, deliberate sentence/paragraph pauses, a small in-memory LRU, and adaptive buffering based on measured synthesis RTF. Persistent audio caching, pause/resume within a sentence, pitch-preserving speed stretching, and lock-screen/background playback remain future work.
 - The current word highlight is estimated proportionally because the runtime integration does not expose reliable word-level timestamps.
 - The project has not yet been qualified on real iOS Safari and Android devices.
 
@@ -41,7 +41,7 @@ Books and progress are stored in local IndexedDB. No analytics or accounts are i
 
 ## Deployment
 
-The Vite PWA configuration precaches the small application shell and caches the worker, ONNX WASM, and model files at runtime after they are requested. This is runtime caching, not a resumable model downloader. Browser storage quotas and iOS background-audio behavior still need real-device validation.
+The Vite PWA configuration precaches the small application shell and caches the worker, ONNX WASM, and model files at runtime after they are requested. COOP `same-origin` and COEP `require-corp` are configured for Vite dev/preview and Cloudflare Pages via `public/_headers`; verify the deployed response headers and `crossOriginIsolated` state. This is runtime caching, not a resumable model downloader. Browser storage quotas and iOS background-audio behavior still need real-device validation.
 
 
 ## Linux installation note

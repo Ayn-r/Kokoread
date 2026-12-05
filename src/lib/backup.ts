@@ -94,7 +94,7 @@ export async function exportLibraryBackup(): Promise<Blob> {
     books: books.map((book, index) => {
       if (!(book.file instanceof Blob)) throw new Error(`“${book.title}” is missing its original EPUB file.`);
       const filePath = `books/${index}.epub`;
-      zip.file(filePath, book.file);
+      zip.file(filePath, book.file, { compression: 'STORE' });
       return {
         id: book.id, addedAt: book.addedAt, lastOpenedAt: book.lastOpenedAt,
         progress: book.progress, preferredVoice: book.preferredVoice,
@@ -104,8 +104,10 @@ export async function exportLibraryBackup(): Promise<Blob> {
     progress,
     bookmarks,
   };
-  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
-  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 5 } });
+  zip.file('manifest.json', JSON.stringify(manifest, null, 2), { compression: 'DEFLATE', compressionOptions: { level: 5 } });
+  // EPUBs are already ZIP-compressed. Storing them avoids spending CPU and
+  // memory trying to compress archives a second time.
+  return zip.generateAsync({ type: 'blob' });
 }
 
 export async function importLibraryBackup(file: File): Promise<{ books: number; bookmarks: number }> {

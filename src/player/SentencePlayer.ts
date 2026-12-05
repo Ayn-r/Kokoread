@@ -131,9 +131,21 @@ export class SentencePlayer {
   seek(index: number, resume: boolean, config?: PlayerConfig): void {
     if (config) this.config = config;
     if (resume) { void this.play(index); return; }
-    this.pause();
+
+    // Seeking changes the saved position. It must not emit a final progress
+    // callback for the sentence being left, or that stale callback can race
+    // the new position and restore the old sentence.
+    this.stopGenerationAndAudio();
+    this.generation++;
+    this.tts.setGeneration(this.generation);
+    this.queue = [];
+    this.segments = [];
+    this.buffering = false;
+    this.allGenerated = false;
+    this.setState('paused');
+
     const list = this.config?.sentences || [];
-    const sentence = list[Math.max(0, Math.min(index, list.length - 1))];
+    const sentence = list.length ? list[Math.max(0, Math.min(index, list.length - 1))] : undefined;
     if (sentence) {
       this.currentSentence = sentence.index;
       this.currentWord = 0;

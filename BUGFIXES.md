@@ -109,3 +109,12 @@ The logs help distinguish invalid GPU output from ordinary quantization artifact
 - Added local ZIP backup and restore for original EPUB files, book metadata, reading positions, bookmarks, and settings. Restore validates all EPUBs before a single IndexedDB transaction, merges by book ID, rejects unsafe/duplicate archive paths, and clamps imported settings.
 - Backup creation waits for pending progress writes so a just-saved position is included.
 - Added unit tests for backup manifest validation and settings sanitization.
+
+
+## PWA build-toolchain security update
+
+- Replaced the legacy `vite-plugin-pwa` / Workbox 7 toolchain with `@unplugin-pwa/vite` and Vite PWA Workbox 8. The app remains on Vite 7 and uses Rolldown 1.4 for the isolated service-worker build.
+- Migrated the existing Workbox configuration to the new `generateSW` option. Kept the classic service-worker generation and automatic updates, the web app manifest, the 30 MiB precache ceiling, the worker/WASM exclusions, and the existing runtime caching rules for the TTS worker, ONNX WASM, and Hugging Face model assets.
+- The new Workbox dependency graph removes the vulnerable `glob` and `minimatch` packages without transitive version overrides.
+- CI verification: `npm ci`, dependency-tree check, npm audit (0 vulnerabilities), all 10 test files / 34 tests, TypeScript check, and production build passed. The generated PWA service worker precached 9 entries (421.80 KiB).
+- CI now fails if a `glob` or `minimatch` advisory reappears in the dependency audit.

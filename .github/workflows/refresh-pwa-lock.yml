@@ -1,0 +1,48 @@
+name: Refresh PWA dependency lockfile
+
+on:
+  push:
+    branches:
+      - fix/migrate-pwa-workbox-security
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/migrate-pwa-workbox-security
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - name: Resolve the new PWA dependency graph
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Install from the refreshed lockfile
+        run: npm ci
+      - name: Verify PWA toolchain
+        run: npm ls vite @unplugin-pwa/vite @vite-pwa/workbox-build @vite-pwa/workbox-window @vite-pwa/workbox-swkit rolldown magicast
+      - name: Verify glob and minimatch advisories are gone
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e "const r=require('./npm-audit.json'); const bad=['glob','minimatch'].filter(n=>r.vulnerabilities?.[n]); console.log('Audit totals:', JSON.stringify(r.metadata?.vulnerabilities ?? {})); if (bad.length) { console.error('Still vulnerable:', bad.map(n => [n, r.vulnerabilities[n].via])); process.exit(1); }"
+      - name: Run unit tests
+        run: npm test
+      - name: Type-check and build
+        run: npm run build
+      - name: Commit refreshed lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh lockfile for modern PWA toolchain"
+            git push origin HEAD:fix/migrate-pwa-workbox-security
+          else
+            echo "Lockfile already current"
+          fi

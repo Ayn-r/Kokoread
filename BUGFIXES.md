@@ -82,3 +82,9 @@ The logs help distinguish invalid GPU output from ordinary quantization artifact
 - Added regression tests for concurrent initialization and cancellation responses.
 - Added GitHub Actions CI to run `npm ci`, `npm test`, and `npm run build` on pushes to master/fix branches and pull requests targeting master.
 
+## Reading completion progress
+
+- Active playback progress is capped below 100%, so the final sentence does not make a book appear finished before its audio ends.
+- When the player reports normal end-of-book completion, the final sentence position is persisted and the library progress is set to 100%.
+- End-of-chapter sleep-timer completion remains distinct from end-of-book completion.
+- Added unit tests for empty/invalid counts, clamped positions, and the completion boundary.

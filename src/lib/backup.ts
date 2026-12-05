@@ -59,7 +59,7 @@ function validateManifest(value: unknown): asserts value is BackupManifest {
   const ids = new Set<string>();
   for (const entry of value.books) {
     if (!isRecord(entry) || typeof entry.id !== 'string' || !entry.id.trim()
-      || typeof entry.filePath !== 'string' || !/^books\\/[0-9]+\\.epub$/.test(entry.filePath)
+      || typeof entry.filePath !== 'string' || !/^books[/][0-9]+[.]epub$/.test(entry.filePath)
       || ids.has(entry.id)) {
       throw new Error('The backup contains invalid book metadata.');
     }

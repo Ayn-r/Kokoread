@@ -99,3 +99,13 @@ The logs help distinguish invalid GPU output from ordinary quantization artifact
 - Audio validation remains in place. No sample clamping or gain normalization is applied to conceal invalid inference output.
 - In forced WebGPU fp32 mode, an invalid warm-up now fails initialization with an actionable error instead of marking the engine ready and allowing corrupted playback. The failed engine is cleared so a later initialization can retry. Automatic mode retains its WASM q8 fallback.
 - Device/browser verification is still required: compare WebGPU fp32 peak/RMS against WASM q8 and listen for clean speech after reloading the selected engine.
+
+
+## Full repository audit and local-library safety
+
+- Fixed overlapping EPUB imports so an older, slower parse cannot replace the reader selection made by a newer import. Successful imports still enter the library, and their initial position is written to IndexedDB in the same transaction as the book record.
+- Serialized progress writes, including end-of-book completion, so a delayed autosave cannot overwrite the final completion state.
+- Changed reader auto-scroll to move only when the active word leaves the central reading area, and to respect the system reduced-motion preference.
+- Added local ZIP backup and restore for original EPUB files, book metadata, reading positions, bookmarks, and settings. Restore validates all EPUBs before a single IndexedDB transaction, merges by book ID, rejects unsafe/duplicate archive paths, and clamps imported settings.
+- Backup creation waits for pending progress writes so a just-saved position is included.
+- Added unit tests for backup manifest validation and settings sanitization.

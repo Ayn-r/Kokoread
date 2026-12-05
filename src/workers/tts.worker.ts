@@ -86,7 +86,14 @@ async function warmUpEngine(): Promise<void> {
         return;
       }
     }
-    // Warm-up is best-effort; a failure must not make an otherwise usable model unavailable.
+    // A forced WebGPU selection must never proceed with a model that failed
+    // waveform validation. Automatic mode has its own WASM fallback above.
+    if (requestedEngineMode === 'webgpu-fp32' && activeEngineMode === 'webgpu-fp32') {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`WebGPU fp32 failed audio validation during model warm-up. Playback was stopped to prevent corrupted audio. Try Automatic or WASM q8. Details: ${detail}`);
+    }
+
+    // Warm-up remains best-effort for other explicitly selected runtimes.
     console.warn('[Kokoread audio] Model warm-up failed; continuing without warm cache.', error);
   }
 }
@@ -197,7 +204,14 @@ self.onmessage = async (event: MessageEvent) => {
         requestedEngineMode = requestedMode;
         engine = null;
         engine = await loadEngine((progress) => self.postMessage({ type: 'progress', progress }), requestedMode);
-        await warmUpEngine();
+        try {
+          await warmUpEngine();
+        } catch (error) {
+          // Do not retain a rejected engine: a later initialization must retry cleanly.
+          engine = null;
+          activeEngineMode = null;
+          throw error;
+        }
       }
       self.postMessage({ id, type: 'ready', voices: VOICES, engineMode: activeEngineMode });
       return;

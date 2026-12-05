@@ -97,4 +97,5 @@ The logs help distinguish invalid GPU output from ordinary quantization artifact
 - WASM q8 and WASM fp32 continue using the official `onnx-community/Kokoro-82M-v1.0-ONNX` model. Voice embeddings continue loading from the official Kokoro model repository.
 - Model and tokenizer are loaded directly through Transformers.js for WebGPU because kokoro-js 1.2.1's `from_pretrained` wrapper does not expose a revision option. The public `KokoroTTS` constructor is used for the same generation and voice pipeline.
 - Audio validation remains in place. No sample clamping or gain normalization is applied to conceal invalid inference output.
+- In forced WebGPU fp32 mode, an invalid warm-up now fails initialization with an actionable error instead of marking the engine ready and allowing corrupted playback. The failed engine is cleared so a later initialization can retry. Automatic mode retains its WASM q8 fallback.
 - Device/browser verification is still required: compare WebGPU fp32 peak/RMS against WASM q8 and listen for clean speech after reloading the selected engine.

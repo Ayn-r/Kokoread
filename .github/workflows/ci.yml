@@ -26,6 +26,8 @@ jobs:
         run: |
           rm package-lock.json
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply compatible security fixes
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
       - name: Upload updated dependency lockfile
         uses: actions/upload-artifact@v4
         with:

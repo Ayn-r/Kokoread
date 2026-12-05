@@ -85,4 +85,29 @@ describe('SentencePlayer scheduler', () => {
     expect(context.starts).toHaveLength(0);
     player.dispose();
   });
+
+  it('does not save the previous sentence when seeking away from active playback', async () => {
+    (globalThis as any).window = {
+      setTimeout, clearTimeout, setInterval, clearInterval,
+      requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 16),
+      cancelAnimationFrame: clearTimeout,
+    };
+    const context = new FakeAudioContext();
+    const tts = {
+      engineMode: 'wasm-q8', setGeneration() {},
+      async speak() { return { audio: new Float32Array(24000).fill(0.01), sampleRate: 24000 }; },
+    };
+    const sentences = [
+      { text: 'Old position.', chapter: 0, block: 0, index: 0 },
+      { text: 'New position.', chapter: 0, block: 0, index: 1 },
+    ];
+    let progressWrites = 0;
+    const playerConfig = config(sentences);
+    playerConfig.onProgress = () => { progressWrites++; };
+    const player = new SentencePlayer(context as unknown as AudioContext, tts);
+    await player.play(0, playerConfig);
+    player.seek(1, false, playerConfig);
+    expect(progressWrites).toBe(0);
+    player.dispose();
+  });
 });
